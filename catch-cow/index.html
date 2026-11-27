@@ -78,7 +78,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#EFE9DC;fon
   <div class="diff" id="dRow"><button data-d="0">简单</button><button data-d="1" class="on">普通</button><button data-d="2">困难</button></div>
   <p id="diffDesc" style="font-size:15px;color:#857c70"></p>
   <div class="diff" id="catRow"><button data-c="1">🐱</button><button data-c="2">🐱🐱</button><button data-c="3" class="on">🐱🐱🐱</button><button data-c="4">🐱×4</button><button data-c="5">🐱×5</button></div>
-  <div id="modeRow"><div class="diff" id="mRow"><button data-m="1" class="on">🐮 由 Claude 指挥</button><button data-m="0">🐮 由电脑算法</button></div><p id="cStat" style="font-size:14px;color:#857c70;margin:0 0 10px">正在检查 Claude…</p></div>
+  <div id="modeRow"><div class="diff" id="mRow"><button data-m="1" class="on">🐮 由 Claude 指挥</button><button data-m="0">🐮 由电脑算法</button></div><p id="cStat" style="font-size:14px;color:#857c70;margin:0 0 6px">正在检查 Claude…</p><div id="keyBox" style="display:none;margin:0 0 10px"><input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…" style="font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:2px solid #ddd;width:200px"> <button class="big" id="keySave" style="min-height:40px;padding:6px 12px;font-size:16px">保存</button> <button class="big" id="keyDel" style="min-height:40px;padding:6px 12px;font-size:16px">清除</button></div></div>
   <button class="big primary" id="startBtn">开始！</button>
   <div id="netBox"><div style="font-size:17px;font-weight:700;margin-bottom:8px">🌐 和朋友联机（每人用自己的设备）</div>
     <input id="netName" maxlength="12" placeholder="你的名字"> <button class="big" id="netHost">🌐 建房间</button>
@@ -128,12 +128,23 @@ const DD=()=>(S&&S.mode==='online'&&S.rules)?S.rules:(S&&S.mode==='thief')||(!S&
 const CATS=[{name:'棕猫',color:'#8B5A2B'},{name:'黄猫',color:'#E8B400'},{name:'蓝猫',color:'#3A7BD5'},{name:'白猫',color:'#9E9E9E'},{name:'粉猫',color:'#E86A9A'}];
 let diff=1,S=null,ncat=3,SAMPLE=null,useClaude=true;
 function setCS(msg){const e=document.getElementById('cStat');if(e)e.innerHTML=msg}
+function apiSample(key){const f=async()=>({text:''});f.json=async(prompt,opts)=>{
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:opts&&opts.signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:500,messages:[{role:'user',content:prompt}]})});
+  if(!r.ok){const tx=await r.text().catch(()=>'');throw new Error('API '+r.status+' '+tx.slice(0,160))}
+  const j=await r.json();const txt=(j.content||[]).map(c=>c.text||'').join('');const m=txt.match(/\{[\s\S]*\}/);return JSON.parse(m?m[0]:txt)};return f}
+function getKey(){try{return localStorage.getItem('lcnApiKey')||''}catch(e){return ''}}
+function noClaude(){
+  const k=getKey();document.getElementById('keyBox').style.display='';
+  if(k){SAMPLE=apiSample(k);setCS('✅ 用你自己的 Anthropic API key 连接 Claude（每一步都会算 API 费用）')}
+  else setCS('⚠️ 这里连不上 Claude 账号。可以填一个 Anthropic API key 让 Claude 指挥（只存在这台设备上），不填就用电脑算法。');
+}
 (function initClaude(k){
   if(window.claude&&typeof window.claude.use==='function'){
     setCS('正在连接 Claude…');
-    window.claude.use('sample').then(s=>{SAMPLE=s;setCS(s?'✅ Claude 已连接':'⚠️ 这里连不上 Claude，潦草牛会用电脑算法。<br>要在登录了 Claude 的 app 或浏览器里打开才行。')}).catch(e=>setCS('⚠️ 连接 Claude 出错：'+(e&&e.message||e)));
-  }else if(k<80)setTimeout(()=>initClaude(k+1),250);
-  else setCS('⚠️ 这里连不上 Claude，潦草牛会用电脑算法。<br>要在登录了 Claude 的 app 或浏览器里打开才行。');
+    window.claude.use('sample').then(s=>{if(s){SAMPLE=s;setCS('✅ Claude 已连接')}else noClaude()}).catch(()=>noClaude());
+  }else if(k<(window.NET_PREF==='peer'?2:40))setTimeout(()=>initClaude(k+1),250);
+  else noClaude();
 })(0);
 
 const svg=document.getElementById('map'),NS='http://www.w3.org/2000/svg';
@@ -388,7 +399,7 @@ async function claudePlan(d,cp,isRev){
   const cands=goodCands(candInfo(S.thief,cp,S.possible));
   const mapTxt=Object.keys(N).map(n=>`${n}: `+ADJ[n].map(([m,t])=>`${m}(${t})`).join(', ')).join('\n');
   const prompt=`You are 潦草牛 (a cow thief) in a Scotland-Yard-style hide-and-chase game on a graph, played against a child and a parent who control cat police.
-RULES: Each round you move first, 1 step along one edge (edge types: taxi, bus, sub). You may not move onto a cat. The cats only learn which ticket type you used, except on reveal rounds when your exact location is shown to them. A "black" ticket hides the type. A "double" lets you move 2 steps this round (two tickets shown). Then every cat moves 1 step along any edge or stays. If a cat lands on your node you are caught. You win by surviving through round ${d.rounds}.
+RULES: Each round you move first, 1 step along one edge (edge types: taxi, bus, sub, and boat = ferry that only you may use and that always costs a black ticket). You may not move onto a cat. The cats only learn which ticket type you used, except on reveal rounds when your exact location is shown to them. A "black" ticket hides the type. A "double" lets you move 2 steps this round (two tickets shown). Then every cat moves 1 step along any edge or stays. If a cat lands on your node you are caught. You win by surviving through round ${d.rounds}.
 STATE:
 - Round ${S.round} of ${d.rounds}. Reveal rounds: ${d.reveal.join(', ')}. This round ${isRev?'IS a reveal round (black ticket not allowed, no double)':'is hidden'}.
 - You are at: ${S.thief}
@@ -664,15 +675,27 @@ function applyThiefPublic(ts,at){
   P.possible=[...poss];P.cats.forEach(c=>c.done=false);P.phase='cats';bump();
   setTimeout(hostAICats,900);
 }
-function hostAIThief(){
-  if(!P||P.phase!=='thief'||P.roles.thief!=='ai'||P.over)return;
+async function hostAIThief(){
+  if(!P||P.phase!=='thief'||P.roles.thief!=='ai'||P.over||ON.T.busy)return;
   const T=ON.T;const cp=P.cats.map(c=>c.at);
   if(!ADJ[T.pos].some(([n])=>!cp.includes(n))){P.over={winner:'cats',msg:`潦草牛在 ${PIC[T.pos]} 被团团围住了！`};P.phase='over';P.route=T.route;bump();return}
-  const save=S;const d=Object.assign({},DIFF[P.settings.diff],{smart:P.rules.smart,reveal:P.rules.reveal,rounds:P.rules.rounds});
-  S={thief:T.pos,possible:new Set(P.possible),black:P.black,dbl:P.dbl,round:P.round+1,lastBlack:T.lastBlack,route:T.route,cats:P.cats.map(c=>({at:c.at})),log:P.log};
+  const d=Object.assign({},DIFF[P.settings.diff],{smart:P.rules.smart,reveal:P.rules.reveal,rounds:P.rules.rounds});
+  const mk=()=>({thief:T.pos,possible:new Set(P.possible),black:P.black,dbl:P.dbl,round:P.round+1,lastBlack:T.lastBlack,route:T.route.slice(),cats:P.cats.map(c=>({at:c.at})),log:P.log});
   const isRev=P.rules.reveal.includes(P.round+1);
-  const plan=algoPlan(d,cp,isRev);const ts=applyPlan(plan.steps,cp);
-  T.pos=S.thief;T.lastBlack=S.lastBlack;T.route=S.route;S=save;
+  let plan=null;
+  if(useClaude&&SAMPLE){T.busy=true;let pr;const save=S;S=mk();try{pr=claudePlan(d,cp,isRev)}finally{S=save}
+    try{plan=await pr}catch(e){plan=null}T.busy=false;
+    if(!P||P.phase!=='thief'||P.over)return;}
+  const save=S;S=mk();let ts=[];
+  try{
+    if(plan&&Array.isArray(plan.steps)&&plan.steps.length){
+      let st=plan.steps.slice(0,isRev?1:2).filter(s=>s&&typeof s.to==='string');if(isRev)st=st.map(s=>({to:s.to,black:false}));
+      const ok1=goodCands(candInfo(S.thief,cp,S.possible)).map(c=>c.to);
+      if(st.length&&ok1.includes(st[0].to)){if(st.length>1){const ok2=goodCands(candInfo(st[0].to,cp,S.possible)).map(c=>c.to);if(!ok2.includes(st[1].to))st=st.slice(0,1)}ts=applyPlan(st,cp)}
+    }
+    if(!ts.length){S=mk();ts=applyPlan(algoPlan(d,cp,isRev).steps,cp)}
+    T.pos=S.thief;T.lastBlack=S.lastBlack;T.route=S.route;
+  }finally{S=save}
   applyThiefPublic(ts,isRev?T.pos:null);
 }
 function hostCatMove(i,to){
@@ -857,6 +880,8 @@ document.querySelectorAll('#dRow button').forEach(b=>b.onclick=()=>{diff=+b.data
 document.getElementById('diffDesc').textContent=DD().desc;
 document.querySelectorAll('#catRow button').forEach(b=>b.onclick=()=>{ncat=+b.dataset.c;document.querySelectorAll('#catRow button').forEach(x=>x.classList.toggle('on',x===b));document.getElementById('diffDesc').textContent=DD().desc});
 document.getElementById('startBtn').onclick=start;
+document.getElementById('keySave').onclick=()=>{const v=document.getElementById('apiKey').value.trim();if(!v)return;try{localStorage.setItem('lcnApiKey',v)}catch(e){}document.getElementById('apiKey').value='';noClaude()};
+document.getElementById('keyDel').onclick=()=>{try{localStorage.removeItem('lcnApiKey')}catch(e){}SAMPLE=null;noClaude()};
 document.getElementById('netName').value=myName();document.getElementById('netName').onchange=e=>setName(e.target.value.trim());
 document.getElementById('netHost').onclick=()=>{setName(document.getElementById('netName').value.trim());netHost()};
 document.getElementById('netJoin').onclick=()=>{setName(document.getElementById('netName').value.trim());netJoin()};
