@@ -593,20 +593,30 @@ async function netOpen(code,onMsg){
     return {kind:'bc',send:m=>ch.postMessage(m),close:()=>ch.close()};
   }
   if(NETPREF==='peer'){
-    if(!window.Peer)throw new Error('联机组件没有加载成功，请检查网络');
+    if(!window.Peer)throw new Error('联机组件没有加载成功，请检查网络后刷新');
+    const cfg={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},
+      {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}]},debug:0};
+    const isHost=ON&&ON.isHost;
+    const mkPeer=()=>isHost?new Peer(key,cfg):new Peer(cfg);
     return await new Promise((res,rej)=>{
-      const isHost=ON&&ON.isHost;
-      const peer=isHost?new Peer(key):new Peer();
-      const conns=[];let to=setTimeout(()=>rej(new Error('连接超时')),15000);
-      peer.on('error',e=>{clearTimeout(to);rej(new Error(e.type==='unavailable-id'?'这个房间号已经被占用了':e.type==='peer-unavailable'?'找不到这个房间':String(e.type||e)))});
+      let peer=mkPeer();const conns=[];let done=false;
+      const to=setTimeout(()=>{if(!done){done=true;rej(new Error(isHost?'连不上联机服务器，请检查网络后重试':'连接房主超时。可能是网络不通（比如一方用手机流量），可以试试两边都连 Wi-Fi'))}},20000);
+      const keepAlive=()=>{if(peer&&!peer.destroyed&&peer.disconnected){try{peer.reconnect()}catch(e){}}};
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)keepAlive()});
+      setInterval(keepAlive,3000);
+      const wire=c=>{conns.push(c);c.on('data',d=>onMsg(d));c.on('close',()=>{const i=conns.indexOf(c);if(i>=0)conns.splice(i,1)});c.on('error',()=>{})};
+      peer.on('disconnected',()=>setTimeout(keepAlive,500));
+      peer.on('error',e=>{const ty=e&&e.type;
+        if(done){if(ty==='peer-unavailable')netErr(new Error('房主掉线了，请让房主回到游戏页面'));return}
+        done=true;clearTimeout(to);
+        rej(new Error(ty==='unavailable-id'?'这个房间号已经被占用了，请再点一次“建房间”':ty==='peer-unavailable'?'找不到这个房间：房主的游戏页面可能被关掉或切到后台了，请让房主回到页面重新建房间':ty==='network'||ty==='server-error'||ty==='socket-error'?'连不上联机服务器，请检查网络':'联机出错：'+String(ty||e)))});
       peer.on('open',()=>{
-        if(isHost){clearTimeout(to);
-          peer.on('connection',c=>{conns.push(c);c.on('data',d=>onMsg(d));c.on('close',()=>{const i=conns.indexOf(c);if(i>=0)conns.splice(i,1)})});
+        if(isHost){done=true;clearTimeout(to);peer.on('connection',c=>c.on('open',()=>wire(c)));
           res({kind:'peer',send:m=>conns.forEach(c=>{try{c.open&&c.send(m)}catch(e){}}),close:()=>peer.destroy()});
-        }else{
+        }else if(!done){
           const c=peer.connect(key,{reliable:true});
-          c.on('open',()=>{clearTimeout(to);res({kind:'peer',send:m=>{try{c.open&&c.send(m)}catch(e){}},close:()=>peer.destroy()})});
-          c.on('data',d=>onMsg(d));
+          c.on('open',()=>{if(done)return;done=true;clearTimeout(to);wire(c);res({kind:'peer',send:m=>{try{c.open&&c.send(m)}catch(e){}},close:()=>peer.destroy()})});
+          c.on('error',()=>{});
         }
       });
     });
@@ -828,6 +838,7 @@ function renderLobby(){
   h+=`<p style="color:#857c70;font-size:15px">${mapName} · ${['简单','普通','困难'][s.diff]} · ${s.ncat}只猫${me?'（在主页面改好设置再建房间，或点下面的“改设置”）':''}</p>`;
   h+=`<div class="lrow"><span>🐮 潦草牛</span><span>${who(P.roles.thief)}</span><button data-role="thief">${P.roles.thief===MYID?'不当了':'我来'}</button></div>`;
   P.roles.cats.forEach((id,i)=>{h+=`<div class="lrow"><span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${CATS[i].color}"></span> 🐱 ${CATS[i].name}</span><span>${who(id)}</span><button data-role="${i}">${id===MYID?'不当了':'我来'}</button></div>`});
+  if(me&&NET&&NET.kind==='peer')h+=`<p style="font-size:14px;color:#B4532A">📌 发房间号给朋友时，尽量别离开这个页面太久；手机锁屏或切到后台太久，房间可能会断开。</p>`;
   h+=`<p style="font-size:15px;color:#5f574d">在线：${Object.values(P.players).map(escapeH).join('、')}</p>`;
   h+=me?`<button class="big" id="lbSet">改设置</button> <button class="big primary" id="lbStart">开始！</button>`:`<p style="color:#857c70">等房主点“开始”…</p>`;
   L.innerHTML=h;
