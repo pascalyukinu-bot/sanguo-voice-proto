@@ -33,6 +33,9 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#EFE9DC;fon
 #lobby h2{margin:4px 0}
 .lrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:14px;background:#FBF7EF;margin:6px 0;font-size:18px}
 .lrow button{font:inherit;font-size:16px;padding:8px 14px;border-radius:12px;border:2px solid #E8743B;background:#fff;color:#E8743B}
+#cover{position:fixed;inset:0;z-index:20;background:#2E3A59;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:30px}
+#cover .cv-t{font-size:46px;font-weight:800}
+#cover .cv-s{font-size:20px;opacity:.85}
 #picker{position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);gap:12px;background:#fff;padding:16px;border-radius:20px;box-shadow:0 8px 30px rgba(60,50,30,.3)}
 #mRow button{font-size:17px}
 #rRow button{font-size:22px}
@@ -83,10 +86,12 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#EFE9DC;fon
   <div id="netBox"><div style="font-size:17px;font-weight:700;margin-bottom:8px">🌐 和朋友联机（每人用自己的设备）</div>
     <input id="netName" maxlength="12" placeholder="你的名字"> <button class="big" id="netHost">🌐 建房间</button>
     <div style="margin-top:8px"><input id="netCode" inputmode="numeric" maxlength="4" placeholder="4位房间号"> <button class="big" id="netJoin">加入房间</button></div>
+    <div style="margin-top:10px;border-top:1px dashed #cfd8e3;padding-top:10px"><button class="big" id="netLocal">📱 本机轮流玩（牛和猫都能选）</button></div>
     <p id="netMsg" style="font-size:14px;color:#857c70;margin:6px 0 0"></p></div>
 </div>
 <div id="lobby" style="display:none"></div>
 <div id="picker" style="display:none"></div>
+<div id="cover" style="display:none"><div class="cv-t"></div><div class="cv-s"></div><button class="big primary">开始</button></div>
 <div id="end"><h2 id="endTitle"></h2><p id="endText"></p><button class="big" id="viewBtn" style="margin-right:10px">看路线</button><button class="big primary" id="againBtn">再玩一次</button></div>
 <button class="big primary hud" id="again2" style="display:none;bottom:60px;right:16px">再玩一次</button>
 
@@ -253,7 +258,7 @@ function render(){
   L.hi.innerHTML='';L.badges.innerHTML='';L.tokens.innerHTML='';
   if(!S)return;
   L.route.innerHTML='';if(S.over)drawRoute();
-  if(S.reach){const fromN=(S.mode==='thief'||(S.mode==='online'&&amThief()))?S.reachFrom:(S.sel!=null&&S.cats[S.sel]?S.cats[S.sel].at:null);const from=fromN?N[fromN]:null;
+  if(S.reach){const fromN=(S.mode==='thief'||(S.mode==='online'&&thiefView()))?S.reachFrom:(S.sel!=null&&S.cats[S.sel]?S.cats[S.sel].at:null);const from=fromN?N[fromN]:null;
     for(const n in S.reach){const t=S.reach[n],[x,y]=N[n];if(!from||!t)continue;
       const K=MAP.k||1;el('line',{x1:from[0],y1:from[1],x2:x,y2:y,stroke:'#FFD25A','stroke-width':22*Math.max(K,.7),'stroke-linecap':'round',opacity:.75},L.hi);
       el('circle',{cx:x+30*K,cy:y+28*K,r:17*Math.max(K,.7),fill:'#fff',stroke:COL[t],'stroke-width':3},L.badges);txt(L.badges,x+30*K,y+29*K,ICON[t],{'font-size':18*Math.max(K,.7)});}}
@@ -508,7 +513,7 @@ function catAI(level){
 }
 
 function updPW(){
-  const pw=document.getElementById('pw');if(!S||!(S.mode==='thief'||(S.mode==='online'&&amThief()))||S.over){pw.style.display='none';return}
+  const pw=document.getElementById('pw');if(!S||!(S.mode==='thief'||(S.mode==='online'&&thiefView()))||S.over){pw.style.display='none';return}
   pw.style.display='flex';
   const my=S.phase==='move';
   document.getElementById('bCnt').textContent=S.black;document.getElementById('dCnt').textContent=S.dbl;
@@ -742,6 +747,8 @@ setInterval(()=>{
   if(pending&&lastV===pending.v&&pending.tries<8){pending.tries++;send(pending.m)}
 },1800);
 const amThief=()=>P&&P.roles.thief===MYID;
+const LOCAL=()=>!!(ON&&ON.local);
+const thiefView=()=>amThief()&&!(LOCAL()&&P&&P.phase==='cats');
 const myCat=i=>P&&P.roles.cats[i]===MYID;
 function onState(np){
   const prevPhase=P?P.phase:null;const prevRound=P?P.round:0;
@@ -755,10 +762,13 @@ function onState(np){
   S.cats=P.cats.map(c=>Object.assign({},c));
   if(S.sel!=null&&(P.phase!=='cats'||S.cats[S.sel].done)){S.sel=null;S.reach=null}
   const lastRev=[...P.log].reverse().find(l=>l.rev);S.lastSeen=lastRev?lastRev.at:null;
-  if(amThief()){S.showThief=!!ON.my;S.thief=ON.my?ON.my.pos:null}
+  if(thiefView()){S.showThief=!!ON.my;S.thief=ON.my?ON.my.pos:null}
   else if(P.over&&P.route){S.showThief=true;S.thief=P.route[P.route.length-1]}
   else{S.showThief=!!(P.log.length&&P.log[P.log.length-1].rev);S.thief=S.showThief?P.log[P.log.length-1].at:null}
   S.over=P.phase==='over';
+  if(LOCAL()&&!S.over){const side=(P.phase==='thiefStart'||P.phase==='thief')?'thief':P.phase==='cats'?'cats':null;
+    const humanThief=P.roles.thief===MYID,humanCat=P.roles.cats.includes(MYID);
+    if(side&&side!==ON.side){ON.side=side;if(humanThief&&humanCat)showCover(side)}}
   // 潦草牛玩家：检查有没有被抓
   if(amThief()&&ON.my&&!P.over){const by=P.cats.findIndex(c=>c.at===ON.my.pos);if(by>=0){intent({t:'caught',at:ON.my.pos,by});}}
   if(P.over){
@@ -774,7 +784,7 @@ function onState(np){
     }else if(!amThief())banner(roundTop(),'🐮 🤔 …','','#fff',prevPhase!=='thief');
     render();return}
   if(P.phase==='cats'){
-    if(amThief())S.phase='wait';
+    if(amThief()&&S.phase!=='move')S.phase='wait';
     const l=P.log[P.log.length-1];if(l){let main='🐮'+l.ts.map(t=>` ➜ ${ICON[t]}${sw(t)}`).join('');if(l.rev)main+=`&nbsp;&nbsp;👀 ${PIC[l.at]}`;banner(roundTop(),main,'',COL[l.ts[l.ts.length-1]],prevRound!==P.round)}
     render();return}
 }
@@ -808,15 +818,19 @@ function onlineCatTap(i){
   render();banner(roundTop(),document.getElementById('bMain').innerHTML,'',null);
 }
 function onlineNodeTap(n){
-  if(amThief())return onlineThiefTap(n);
+  if(thiefView())return onlineThiefTap(n);
   if(S.sel==null||!S.reach||!S.reach[n]){S.sel=null;S.reach=null;render();return}
   const i=S.sel;S.cats[i].at=n;S.cats[i].done=true;S.sel=null;S.reach=null;render();
   intent({t:'catMove',i,to:n,round:P.round});
 }
+function showCover(side){const c=document.getElementById('cover');
+  c.querySelector('.cv-t').textContent=side==='thief'?'🐮 轮到潦草牛了':'🐱 轮到猫警察了';
+  c.querySelector('.cv-s').textContent=side==='thief'?'请把设备交给当潦草牛的人，猫警察不要偷看哦！':'潦草牛走完了，请把设备交给猫警察。';
+  c.querySelector('button').textContent=side==='thief'?'我是潦草牛，开始':'我们是猫，开始';c.style.display='flex'}
 function onlineEnd(){
   render();document.getElementById('pw').style.display='none';
   const meWin=(P.over.winner==='thief')===amThief();
-  const mine=amThief()||P.roles.cats.includes(MYID);
+  const mine=!LOCAL()&&(amThief()||P.roles.cats.includes(MYID));
   document.getElementById('endTitle').textContent=P.over.winner==='cats'?'🐱 猫警察赢了！':'🐮 潦草牛逃走了！';
   document.getElementById('endText').innerHTML=escapeH(P.over.msg)+(mine?`<br><b>${meWin?'🎉 你赢了！':'下次加油！'}</b>`:'')+'<br><span style="color:#857c70;font-size:15px">地图上的紫色虚线是潦草牛的逃跑路线</span>';
   document.getElementById('banner').style.display='none';document.getElementById('roundBox').style.display='none';
@@ -833,13 +847,13 @@ function renderLobby(){
   const L=document.getElementById('lobby');L.style.display='block';document.getElementById('card').style.display='none';
   const me=ON.isHost;const s=P.settings;
   const mapName={town:'🏘️ 小镇',us:'🇺🇸 美国',sea:'☕ 西雅图',london:'🎩 伦敦'}[s.map]||s.map;
-  const who=id=>id==='ai'?'🤖 电脑':(id===MYID?'⭐ 你':escapeH(P.players[id]||'玩家'));
-  let h=`<h2>🌐 房间号 <span style="font-size:40px;letter-spacing:6px;color:#E8743B">${escapeH(P.code)}</span></h2>`;
+  const who=id=>id==='ai'?'🤖 电脑':(id===MYID?(LOCAL()?'🙋 玩家':'⭐ 你'):escapeH(P.players[id]||'玩家'));
+  let h=LOCAL()?`<h2>📱 本机轮流玩</h2><p style="font-size:15px;color:#5f574d">点“我来”的角色由真人在这台设备上轮流操作，其他的由电脑来玩。轮到谁就把设备交给谁，潦草牛的位置只在轮到它时才显示。</p>`:`<h2>🌐 房间号 <span style="font-size:40px;letter-spacing:6px;color:#E8743B">${escapeH(P.code)}</span></h2>`;
   h+=`<p style="color:#857c70;font-size:15px">${mapName} · ${['简单','普通','困难'][s.diff]} · ${s.ncat}只猫${me?'（在主页面改好设置再建房间，或点下面的“改设置”）':''}</p>`;
   h+=`<div class="lrow"><span>🐮 潦草牛</span><span>${who(P.roles.thief)}</span><button data-role="thief">${P.roles.thief===MYID?'不当了':'我来'}</button></div>`;
   P.roles.cats.forEach((id,i)=>{h+=`<div class="lrow"><span><span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${CATS[i].color}"></span> 🐱 ${CATS[i].name}</span><span>${who(id)}</span><button data-role="${i}">${id===MYID?'不当了':'我来'}</button></div>`});
   if(me&&NET&&NET.kind==='peer')h+=`<p style="font-size:14px;color:#B4532A">📌 发房间号给朋友时，尽量别离开这个页面太久；手机锁屏或切到后台太久，房间可能会断开。</p>`;
-  h+=`<p style="font-size:15px;color:#5f574d">在线：${Object.values(P.players).map(escapeH).join('、')}</p>`;
+  if(!LOCAL())h+=`<p style="font-size:15px;color:#5f574d">在线：${Object.values(P.players).map(escapeH).join('、')}</p>`;
   h+=me?`<button class="big" id="lbSet">改设置</button> <button class="big primary" id="lbStart">开始！</button>`:`<p style="color:#857c70">等房主点“开始”…</p>`;
   L.innerHTML=h;
   L.querySelectorAll('[data-role]').forEach(b=>b.onclick=()=>{const r=b.dataset.role;intent({t:'claim',role:r==='thief'?'thief':+r})});
@@ -896,6 +910,8 @@ document.getElementById('keyDel').onclick=()=>{try{localStorage.removeItem('lcnA
 document.getElementById('netName').value=myName();document.getElementById('netName').onchange=e=>setName(e.target.value.trim());
 document.getElementById('netHost').onclick=()=>{setName(document.getElementById('netName').value.trim());netHost()};
 document.getElementById('netJoin').onclick=()=>{setName(document.getElementById('netName').value.trim());netJoin()};
+document.querySelector('#cover button').onclick=()=>{document.getElementById('cover').style.display='none'};
+document.getElementById('netLocal').onclick=()=>{ON={isHost:true,code:'本机',hostId:MYID,local:true};hostInit('本机');NET={kind:'local',send:()=>{}};bump()};
 document.querySelectorAll('#mapRow button').forEach(b=>b.onclick=()=>{if(S)return;loadMap(b.dataset.k);drawMap();if(b.dataset.k==='london'){ncat=5;document.querySelectorAll('#catRow button').forEach(x=>x.classList.toggle('on',+x.dataset.c===ncat))}document.getElementById('diffDesc').textContent=DD().desc;document.querySelectorAll('#mapRow button').forEach(x=>x.classList.toggle('on',x===b))});
 function syncRole(){document.querySelectorAll('#rRow button').forEach(x=>x.classList.toggle('on',x.dataset.r===role));document.getElementById('modeRow').style.display=role==='cop'?'':'none';document.getElementById('diffDesc').textContent=DD().desc;
   document.querySelectorAll('#catRow button').forEach(x=>x.classList.toggle('on',+x.dataset.c===ncat))}
